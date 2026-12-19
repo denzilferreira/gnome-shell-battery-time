@@ -21,16 +21,28 @@ time until full while charging) in the top bar.
 
 ## Install
 
-Copy this directory to `~/.local/share/gnome-shell/extensions/battery-time@ferreira.local`,
-compile the schema, and enable it:
+### From source
 
 ```sh
-glib-compile-schemas schemas/
-gnome-extensions enable battery-time@ferreira.local
+git clone https://github.com/denzilferreira/gnome-shell-battery-time.git
+cd gnome-shell-battery-time
+
+# Install into your user extensions directory under the UUID declared in metadata.json
+uuid=$(sed -n 's/^ *"uuid": *"\([^"]*\)".*/\1/p' metadata.json)
+dest="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
+mkdir -p "$dest"
+cp -a extension.js batteryMonitor.js format.js prefs.js stylesheet.css \
+    metadata.json schemas README.md LICENSE "$dest/"
+glib-compile-schemas "$dest/schemas"
+
+gnome-extensions enable "$uuid"
 ```
 
 Then log out and back in (or restart the shell) if the extension was installed
 while the session was already running.
+
+Once published on extensions.gnome.org, it can also be installed through the
+GNOME Extensions website or Extensions app.
 
 ## License
 

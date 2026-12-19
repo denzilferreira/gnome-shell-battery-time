@@ -1,0 +1,13 @@
+/* Battery Time extension styles */
+
+.battery-time-box {
+    spacing: 4px;
+}
+
+.battery-time-percent {
+    opacity: 0.7;
+}
+
+.battery-time-info-value {
+    opacity: 0.8;
+}

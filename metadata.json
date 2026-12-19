@@ -1,0 +1,17 @@
+{
+  "uuid": "battery-time@ferreira.local",
+  "name": "Battery Time",
+  "description": "Shows the estimated remaining battery time (or time until full while charging) in the top bar. Click the indicator for details such as charge, power draw, and battery health.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "version-name": "1.0.0",
+  "settings-schema": "org.gnome.shell.extensions.battery-time",
+  "gettext-domain": "battery-time"
+}

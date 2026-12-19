@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="battery-time">
+  <schema id="org.gnome.shell.extensions.battery-time" path="/org/gnome/shell/extensions/battery-time/">
+    <key name="show-icon" type="b">
+      <default>true</default>
+      <summary>Show battery icon</summary>
+      <description>Show a battery level icon next to the time in the top bar.</description>
+    </key>
+    <key name="show-percentage" type="b">
+      <default>false</default>
+      <summary>Show battery percentage</summary>
+      <description>Show the battery percentage next to the remaining time in the top bar.</description>
+    </key>
+    <key name="show-time-to-full" type="b">
+      <default>true</default>
+      <summary>Show time until full while charging</summary>
+      <description>While charging, show the estimated time until the battery is full in the top bar. When disabled, the word "Charging" is shown instead.</description>
+    </key>
+    <key name="panel-position" type="s">
+      <default>'right'</default>
+      <choices>
+        <choice value="left"/>
+        <choice value="center"/>
+        <choice value="right"/>
+      </choices>
+      <summary>Top bar position</summary>
+      <description>Which section of the top bar contains the battery indicator.</description>
+    </key>
+  </schema>
+</schemalist>

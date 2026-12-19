@@ -1,5 +1,5 @@
 {
-  "uuid": "battery-time@ferreira.local",
+  "uuid": "battery-time@denzilferreira.github.io",
   "name": "Battery Time",
   "description": "Shows the estimated remaining battery time (or time until full while charging) in the top bar. Click the indicator for details such as charge, power draw, and battery health.",
   "shell-version": [

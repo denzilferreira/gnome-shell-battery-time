@@ -11,6 +11,13 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 
+Gio._promisify(Gio.File.prototype, 'load_contents_async', 'load_contents_finish');
+Gio._promisify(Gio.File.prototype, 'enumerate_children_async',
+    'enumerate_children_finish');
+Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async',
+    'next_files_finish');
+Gio._promisify(Gio.FileEnumerator.prototype, 'close_async', 'close_finish');
+
 const UPOWER_NAME = 'org.freedesktop.UPower';
 const UPOWER_DISPLAY_DEVICE = '/org/freedesktop/UPower/devices/DisplayDevice';
 const UPOWER_DEVICE_IFACE = 'org.freedesktop.UPower.Device';
@@ -98,39 +105,49 @@ function statesEqual(a, b) {
 // sysfs fallback
 // ---------------------------------------------------------------------------
 
-function readText(path) {
+async function readText(path, cancellable) {
     try {
-        const [ok, bytes] = GLib.file_get_contents(path);
+        const [ok, contents] = await Gio.File.new_for_path(path)
+            .load_contents_async(cancellable);
         if (!ok)
             return null;
-        return new TextDecoder().decode(bytes).trim();
+        return new TextDecoder().decode(contents).trim();
     } catch {
         return null;
     }
 }
 
-function readNumber(dir, name) {
-    const text = readText(`${dir}/${name}`);
+async function readNumber(dir, name, cancellable) {
+    const text = await readText(`${dir}/${name}`, cancellable);
     if (text === null || text === '')
         return null;
     const value = Number(text);
     return Number.isFinite(value) ? value : null;
 }
 
-function listDirectory(path) {
+async function listDirectory(path, cancellable) {
     const names = [];
-    let dir;
+    let enumerator;
     try {
-        dir = GLib.Dir.open(path, 0);
+        const dir = Gio.File.new_for_path(path);
+        enumerator = await dir.enumerate_children_async(
+            'standard::name',
+            Gio.FileQueryInfoFlags.NONE,
+            GLib.PRIORITY_DEFAULT,
+            cancellable);
+        while (true) {
+            const infos = await enumerator.next_files_async(100,
+                GLib.PRIORITY_DEFAULT, cancellable);
+            if (!infos || infos.length === 0)
+                break;
+            for (const info of infos)
+                names.push(info.get_name());
+        }
     } catch {
         return names;
-    }
-    try {
-        let name;
-        while ((name = dir.read_name()) !== null)
-            names.push(name);
     } finally {
-        dir.close();
+        if (enumerator)
+            await enumerator.close_async(GLib.PRIORITY_DEFAULT, null).catch(() => {});
     }
     return names;
 }
@@ -142,8 +159,8 @@ function sumOrNull(values) {
     return present.reduce((total, v) => total + v, 0);
 }
 
-function readBattery(dir, name) {
-    const type = readText(`${dir}/type`);
+async function readBattery(dir, name, cancellable) {
+    const type = await readText(`${dir}/type`, cancellable);
     if (type === null) {
         if (!name.startsWith('BAT') && !name.startsWith('CMB'))
             return null;
@@ -151,24 +168,48 @@ function readBattery(dir, name) {
         return null;
     }
 
-    if (readText(`${dir}/present`) === '0')
+    if (await readText(`${dir}/present`, cancellable) === '0')
         return null;
 
-    const status = (readText(`${dir}/status`) ?? 'unknown').toLowerCase();
-    const capacity = readNumber(dir, 'capacity');
+    const [
+        statusText,
+        capacity,
+        energyNow,
+        energyFullNow,
+        energyFullDesignNow,
+        powerNow,
+        chargeNow,
+        chargeFull,
+        chargeFullDesign,
+        currentNow,
+        voltageNow,
+        voltageMinDesign,
+        threshold,
+    ] = await Promise.all([
+        readText(`${dir}/status`, cancellable),
+        readNumber(dir, 'capacity', cancellable),
+        readNumber(dir, 'energy_now', cancellable),
+        readNumber(dir, 'energy_full', cancellable),
+        readNumber(dir, 'energy_full_design', cancellable),
+        readNumber(dir, 'power_now', cancellable),
+        readNumber(dir, 'charge_now', cancellable),
+        readNumber(dir, 'charge_full', cancellable),
+        readNumber(dir, 'charge_full_design', cancellable),
+        readNumber(dir, 'current_now', cancellable),
+        readNumber(dir, 'voltage_now', cancellable),
+        readNumber(dir, 'voltage_min_design', cancellable),
+        readNumber(dir, 'charge_control_end_threshold', cancellable),
+    ]);
+
+    const status = (statusText ?? 'unknown').toLowerCase();
 
     // Prefer energy-based units (µWh / µW), fall back to charge/current
     // (µAh / µA) combined with voltage (µV).
-    let energy = readNumber(dir, 'energy_now');
-    let energyFull = readNumber(dir, 'energy_full');
-    let energyFullDesign = readNumber(dir, 'energy_full_design');
-    let power = readNumber(dir, 'power_now');
-
-    const chargeNow = readNumber(dir, 'charge_now');
-    const chargeFull = readNumber(dir, 'charge_full');
-    const chargeFullDesign = readNumber(dir, 'charge_full_design');
-    const currentNow = readNumber(dir, 'current_now');
-    const voltage = readNumber(dir, 'voltage_now') ?? readNumber(dir, 'voltage_min_design');
+    let energy = energyNow;
+    let energyFull = energyFullNow;
+    let energyFullDesign = energyFullDesignNow;
+    let power = powerNow;
+    const voltage = voltageNow ?? voltageMinDesign;
 
     if (voltage !== null && voltage > 0) {
         if (energy === null && chargeNow !== null)
@@ -181,8 +222,6 @@ function readBattery(dir, name) {
             power = Math.abs(currentNow) * voltage / 1e12;
     }
 
-    const threshold = readNumber(dir, 'charge_control_end_threshold');
-
     return {
         status,
         capacity,
@@ -194,15 +233,13 @@ function readBattery(dir, name) {
     };
 }
 
-function readSysfsSnapshot() {
+async function readSysfsSnapshot(cancellable) {
     const snapshot = emptySnapshot();
 
-    const batteries = [];
-    for (const name of listDirectory(POWER_SUPPLY_DIR)) {
-        const battery = readBattery(`${POWER_SUPPLY_DIR}/${name}`, name);
-        if (battery !== null)
-            batteries.push(battery);
-    }
+    const names = await listDirectory(POWER_SUPPLY_DIR, cancellable);
+    const batteries = (await Promise.all(names.map(name =>
+        readBattery(`${POWER_SUPPLY_DIR}/${name}`, name, cancellable))))
+        .filter(battery => battery !== null);
 
     snapshot.present = batteries.length > 0;
     if (!snapshot.present)
@@ -267,6 +304,8 @@ export const BatteryMonitor = GObject.registerClass({
         this._proxySignalIds = [];
         this._cancellable = null;
         this._pollId = 0;
+        this._refreshPromise = null;
+        this._refreshAgain = false;
         this._state = emptySnapshot();
     }
 
@@ -278,6 +317,7 @@ export const BatteryMonitor = GObject.registerClass({
         if (this._started)
             return;
         this._started = true;
+        this._refreshAgain = false;
         this._cancellable = new Gio.Cancellable();
         this._createProxy();
         this._refresh();
@@ -291,6 +331,7 @@ export const BatteryMonitor = GObject.registerClass({
         if (!this._started)
             return;
         this._started = false;
+        this._refreshAgain = false;
 
         if (this._pollId) {
             GLib.source_remove(this._pollId);
@@ -426,11 +467,39 @@ export const BatteryMonitor = GObject.registerClass({
         return merged;
     }
 
-    _refresh() {
-        if (!this._started)
+    async _refresh() {
+        if (!this._started || !this._cancellable)
+            return;
+        if (this._refreshPromise) {
+            this._refreshAgain = true;
+            return;
+        }
+
+        const cancellable = this._cancellable;
+        this._refreshPromise = this._doRefresh(cancellable);
+        try {
+            await this._refreshPromise;
+        } catch (error) {
+            console.debug(`Battery Time: refresh failed: ${error.message}`);
+        } finally {
+            this._refreshPromise = null;
+        }
+
+        if (this._refreshAgain && this._started &&
+            this._cancellable === cancellable) {
+            this._refreshAgain = false;
+            this._refresh();
+        }
+    }
+
+    async _doRefresh(cancellable) {
+        const upower = this._readUPower();
+        const sysfs = await readSysfsSnapshot(cancellable);
+
+        if (!this._started || this._cancellable !== cancellable)
             return;
 
-        const next = this._merge(this._readUPower(), readSysfsSnapshot());
+        const next = this._merge(upower, sysfs);
         if (statesEqual(this._state, next))
             return;
 

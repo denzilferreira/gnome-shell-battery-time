@@ -12,6 +12,12 @@ time until full while charging) in the top bar.
 - **Preferences** let you toggle the icon, percentage, and charging time, and
   pick the panel section (left/center/right).
 
+## Screenshots
+
+![Battery Time panel menu showing remaining time and battery details](screenshots/panel-menu.png)
+
+![Battery Time preferences window](screenshots/preferences.png)
+
 ## Data sources
 
 1. UPower's `DisplayDevice` over D-Bus (`org.freedesktop.UPower`), which
